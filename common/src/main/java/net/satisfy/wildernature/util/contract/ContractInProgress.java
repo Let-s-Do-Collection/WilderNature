@@ -1,5 +1,6 @@
 package net.satisfy.wildernature.util.contract;
 
+import com.mojang.logging.LogUtils;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import dev.architectury.event.EventResult;
@@ -22,6 +23,7 @@ import net.minecraft.world.level.storage.loot.parameters.LootContextParams;
 import net.minecraft.world.level.storage.loot.predicates.LootItemCondition;
 import net.satisfy.wildernature.client.gui.handlers.BountyBlockScreenHandler;
 import net.satisfy.wildernature.item.ContractItem;
+import org.slf4j.Logger;
 
 import java.util.HashMap;
 import java.util.Iterator;
@@ -29,6 +31,7 @@ import java.util.Objects;
 import java.util.UUID;
 
 public class ContractInProgress {
+    private static final Logger LOGGER = LogUtils.getLogger();
     public static final HashMap<UUID, ContractInProgress> progressPerPlayer = new HashMap<>();
     public static final long EXPIRY_TICKS = 60 * 60 * 20;
 
@@ -40,6 +43,7 @@ public class ContractInProgress {
     public final long boardId;
     public int count;
     public final long startTick;
+    private boolean loggedEvaluationError;
 
     private static long getId(Object o) {
         return ((ContractInProgress) o).boardId;
@@ -83,9 +87,9 @@ public class ContractInProgress {
     }
 
     public void onEntityDeath(LivingEntity entity, DamageSource damageSource, Player player) {
-        Contract contract = getContract();
         try {
             if (isFinished()) return;
+            Contract contract = getContract();
 
             var lootParams = new LootParams.Builder((ServerLevel) entity.level())
                     .withParameter(LootContextParams.ORIGIN, entity.getPosition(0))
@@ -133,10 +137,12 @@ public class ContractInProgress {
             if (isFinished() && Platform.isDevelopmentEnvironment()) {
                 player.sendSystemMessage(Component.literal("_Finished contract \"" + contract.name() + "\""));
             }
-
+            loggedEvaluationError = false;
         } catch (Exception e) {
-            e.printStackTrace();
-            Objects.requireNonNull(player.getServer()).halt(false);
+            if (!loggedEvaluationError) {
+                LOGGER.error("Failed to evaluate bounty contract {}", contractResource, e);
+                loggedEvaluationError = true;
+            }
         }
     }
 
